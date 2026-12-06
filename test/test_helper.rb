@@ -10,6 +10,13 @@ require "rspec"
 require "yast/rspec"
 
 RSpec.configure do |config|
+  # Debian port: the SUSE tests run in SUSE mode; the Debian tests are tagged
+  # with "debian: true"
+  config.before(:each) do |example|
+    require "y2country/debian"
+    allow(Y2Country).to receive(:debian?).and_return(!!example.metadata[:debian])
+  end
+
   config.mock_with :rspec do |c|
     # make sure we mock only the existing methods
     # https://relishapp.com/rspec/rspec-mocks/v/3-0/docs/verifying-doubles/partial-doubles

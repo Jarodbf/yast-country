@@ -33,6 +33,8 @@
 #
 # $Id$
 
+require "y2country/debian"
+
 module Yast
   module TimezoneDialogsInclude
     def initialize_timezone_dialogs(include_target)
@@ -143,6 +145,14 @@ module Yast
             "Do you want to continue with your selection (local time)?"
         )
       )
+    end
+
+    # Debian port: turns systemd-timesyncd off (timedatectl set-ntp false)
+    def stop_debian_time_sync
+      return if !Y2Country.debian? || Stage.initial
+
+      cmd = "/usr/bin/timedatectl set-ntp false"
+      Builtins.y2milestone("%1: %2", cmd, SCR.Execute(path(".target.bash_output"), cmd))
     end
 
     # handles the complication that the package yast2-ntp-client may not be present
@@ -483,6 +493,9 @@ module Yast
               Timezone.call_mkinitrd = true
             end
 
+            # Debian port: a time set by hand must not be corrected by the
+            # time synchronization service
+            stop_debian_time_sync
             Timezone.SetTime(year, month, day, hour, minute, second)
           end
         end
@@ -491,6 +504,9 @@ module Yast
       if ret == :accept
         # new system time from ntpdate must be saved to hw clock
         Timezone.SystemTime2HWClock if ntp_rb
+        # Debian port: "Manually" turns the synchronization off, as the
+        # "automatic date and time" switch of the desktops does
+        stop_debian_time_sync unless ntp_rb
         # remember ui
         ntp_call("SetUseNTP", { "ntp_used" => ntp_rb })
         @ntp_used = ntp_rb

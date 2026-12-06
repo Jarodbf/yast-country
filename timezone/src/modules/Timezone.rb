@@ -25,6 +25,8 @@
 #		Thomas Roelz <tom@suse.de>
 
 require "yast"
+require "y2country/debian"
+require "shellwords"
 
 begin
   require "y2storage"
@@ -290,6 +292,13 @@ module Yast
           SCR.Execute(path(".target.bash"), "/usr/bin/xset s reset")
           SCR.Execute(path(".target.bash"), "/usr/bin/xset s off")
         end
+        if debian?
+          # Debian port: timedatectl updates /etc/localtime and /etc/timezone;
+          # the system clock (UTC) does not change, so no "hwclock --hctosys"
+          apply_debian_timezone
+          return finish_set(sel)
+        end
+
         cmd = Ops.add("/usr/sbin/zic -l ", @timezone)
         Builtins.y2milestone("Set cmd %1", cmd)
         Builtins.y2milestone(
@@ -323,6 +332,12 @@ module Yast
         end
       end
 
+      finish_set(sel)
+    end
+
+    # End of {Set}: stores the default time zone
+    # @return [Integer] the number of the region
+    def finish_set(sel)
       # On first assignment store default timezone.
       #
       if @default_timezone == ""
@@ -337,6 +352,31 @@ module Yast
         @name
       )
       sel
+    end
+
+    # Debian port
+    # @return [Boolean] whether the system is Debian
+    def debian?
+      Y2Country.debian?
+    end
+
+    # Debian port: applies the time zone at once with timedatectl
+    def apply_debian_timezone
+      return if @timezone.to_s.strip.empty?
+
+      cmd = "/usr/bin/timedatectl set-timezone #{@timezone.shellescape}"
+      log.info "Set: #{cmd} -> #{SCR.Execute(path(".target.bash_output"), cmd).inspect}"
+    end
+
+    # Debian port: the hardware clock in UTC or local time is stored in
+    # /etc/adjtime by timedatectl, which also writes the hardware clock
+    def write_debian_rtc
+      local = @hwclock == "--localtime"
+      current = (ReadAdjTime() || [])[2]
+      return if current == (local ? "LOCAL" : "UTC")
+
+      cmd = "/usr/bin/timedatectl set-local-rtc #{local ? 1 : 0}"
+      log.info "Save: #{cmd} -> #{SCR.Execute(path(".target.bash_output"), cmd).inspect}"
     end
 
     # Convert the duplicated timezone to the only one supported
@@ -359,11 +399,19 @@ module Yast
 
     # Read the content of /etc/adjtime
     def ReadAdjTime
-      cont = Convert.convert(
-        SCR.Read(path(".etc.adjtime")),
-        :from => "any",
-        :to   => "list <string>"
-      )
+      cont = if Y2Country.debian?
+        # Debian port: timedatectl rewrites /etc/adjtime behind the back of
+        # the .etc.adjtime agent, which keeps the first content it read
+        content = SCR.Read(path(".target.string"), "/etc/adjtime")
+        content && content.split("
+")
+      else
+        Convert.convert(
+          SCR.Read(path(".etc.adjtime")),
+          :from => "any",
+          :to   => "list <string>"
+        )
+      end
       if cont == nil
         Builtins.y2warning("/etc/adjtime not available or not readable")
       end
@@ -388,6 +436,9 @@ module Yast
         tz_file = Convert.to_string(
           SCR.Read(path(".target.symlink"), "/etc/localtime")
         )
+        # Debian port: timedatectl writes a relative link
+        # (../usr/share/zoneinfo/Europe/Brussels)
+        tz_file = File.expand_path(tz_file, "/etc") if tz_file
         if tz_file != nil &&
             Builtins.substring(tz_file, 0, 20) == "/usr/share/zoneinfo/"
           @timezone = Builtins.substring(tz_file, 20)
@@ -464,6 +515,10 @@ module Yast
     end
 
     def CallMkinitrd
+      # Debian port: the initramfs does not need the hardware clock setting
+      # (dracut is not Debian's initramfs generator)
+      return true if debian?
+
       Builtins.y2milestone("calling mkinitrd...")
       SCR.Execute(
         path(".target.bash"),
@@ -479,7 +534,13 @@ module Yast
     def SetTime(year, month, day, hour, minute, second)
       return nil if Arch.s390
 
-      timedate = "#{month}/#{day}/#{year} #{hour}:#{minute}:#{second}"
+      timedate = if debian?
+        # Debian port: the hwclock of util-linux 2.38 only takes ISO dates
+        format("%04d-%02d-%02d %02d:%02d:%02d",
+          year.to_i, month.to_i, day.to_i, hour.to_i, minute.to_i, second.to_i)
+      else
+        "#{month}/#{day}/#{year} #{hour}:#{minute}:#{second}"
+      end
 
       if set_hwclock(timedate)
         sync_hwclock_to_system_time
@@ -841,6 +902,13 @@ module Yast
       end
 
       write_timezone
+
+      if debian?
+        # Debian port: no /etc/sysconfig/clock
+        write_debian_rtc
+        Builtins.y2milestone("Save Saved data for timezone: <%1>", @timezone)
+        return nil
+      end
 
       SCR.Write(path(".sysconfig.clock.DEFAULT_TIMEZONE"), @default_timezone)
 
