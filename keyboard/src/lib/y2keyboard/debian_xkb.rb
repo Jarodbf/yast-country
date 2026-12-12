@@ -21,7 +21,7 @@ module Y2Keyboard
       "fi-kotoistus" => ["fi", ""]
     }.freeze
 
-    # Layouts without Latin letters: a "us" layout is added, with Alt+Shift to
+    # Layouts without Latin letters: a "us" layout is put first, with Alt+Shift to
     # switch, as the Debian installer does (user names, passwords); same list as
     # the keyboard-configuration package (and its kbdcompiler)
     NON_LATIN = ["af", "am", "ara", "ben", "bd", "bg", "bt", "by", "et", "ge", "gh", "gr",
@@ -82,8 +82,9 @@ module Y2Keyboard
         model = DEFAULT_MODEL if model.empty?
         options = current["XKBOPTIONS"].to_s.split(",").reject { |o| o.start_with?("grp:") }
         if NON_LATIN.include?(layout)
-          layout = "#{layout},us"
-          variant = "#{variant},"
+          # us first, as the Debian installer writes it ("us,ru")
+          layout = "us,#{layout}"
+          variant = ",#{variant}"
           options << SWITCH_OPTION
         end
         { layout: layout, model: model, variant: variant, options: options.join(",") }

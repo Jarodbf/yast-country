@@ -139,7 +139,7 @@ describe "Keyboard on Debian", debian: true do
 
       it "adds a us layout and Alt+Shift to non-Latin layouts" do
         expect(described_class.settings_for("ru", {})).to eq(
-          layout: "ru,us", model: "pc105", variant: ",", options: "grp:alt_shift_toggle"
+          layout: "us,ru", model: "pc105", variant: ",", options: "grp:alt_shift_toggle"
         )
       end
 
@@ -149,7 +149,7 @@ describe "Keyboard on Debian", debian: true do
       end
 
       it "adds a us layout to every non-Latin layout of keyboard-configuration" do
-        expect(described_class.settings_for("am", {})[:layout]).to eq("am,us")
+        expect(described_class.settings_for("am", {})[:layout]).to eq("us,am")
       end
 
       it "returns nil for a code unknown to XKB" do
@@ -198,7 +198,7 @@ describe "Keyboard on Debian", debian: true do
 
     describe "#current_layout" do
       it "returns the YaST code of /etc/default/keyboard" do
-        File.write(keyboard_file, "XKBLAYOUT=\"ru,us\"\nXKBVARIANT=\",\"\n")
+        File.write(keyboard_file, "XKBLAYOUT=\"us,ru\"\nXKBVARIANT=\",\"\n")
         expect(subject.current_layout).to eq("ru")
       end
 
