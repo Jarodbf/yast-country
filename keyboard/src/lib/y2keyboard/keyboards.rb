@@ -19,6 +19,8 @@
 
 require "yast"
 require "yast/i18n"
+require "y2country/debian"
+require "y2keyboard/debian_xkb"
 
 # Linux console keyboard layouts
 class Keyboards
@@ -41,7 +43,12 @@ class Keyboards
   #   - suggested_for_lang [Array<String>] optional, language codes
   #       to suggest this layout for
   def self.all_keyboards
-    always_present_keyboards + optional_keyboards
+    keyboards = always_present_keyboards + optional_keyboards
+    return keyboards unless Y2Country.debian?
+
+    # Debian port: also every layout and variant of XKB (keyboard-configuration)
+    @debian_keyboards ||= Y2Keyboard::DebianXkb.extra_keyboards(keyboards)
+    keyboards + @debian_keyboards
   end
 
   # @see all_keyboards

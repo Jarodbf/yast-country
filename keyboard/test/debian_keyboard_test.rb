@@ -16,6 +16,8 @@ describe "Keyboard on Debian", debian: true do
 
     ! layout
       us              English (US)
+      be              Belgian
+      am              Armenian
       ch              German (Switzerland)
       fi              Finnish
       ru              Russian
@@ -26,6 +28,7 @@ describe "Keyboard on Debian", debian: true do
       dvorak          us: English (Dvorak)
       fr              ch: French (Switzerland)
       nodeadkeys      de: German (no dead keys)
+      oss             be: Belgian (alt.)
 
     ! option
       grp:alt_shift_toggle Alt+Shift
@@ -40,11 +43,13 @@ describe "Keyboard on Debian", debian: true do
     stub_const("Y2Keyboard::DebianXkb::XKB_LIST", xkb_list)
     stub_const("Y2Keyboard::DebianXkb::KEYBOARD_FILE", keyboard_file)
     Y2Keyboard::DebianXkb.reset
+    Keyboards.instance_variable_set(:@debian_keyboards, nil)
   end
 
   after do
     FileUtils.rm_rf(dir)
     Y2Keyboard::DebianXkb.reset
+    Keyboards.instance_variable_set(:@debian_keyboards, nil)
   end
 
   describe Y2Keyboard::DebianXkb do
@@ -64,6 +69,27 @@ describe "Keyboard on Debian", debian: true do
         expect(described_class.xkb_for("xx")).to be_nil
         expect(described_class.xkb_for("ch-bogus")).to be_nil
         expect(described_class.xkb_for("")).to be_nil
+      end
+    end
+
+    describe ".extra_keyboards" do
+      let(:known) do
+        [{ "code" => "us", "alias" => "english-us" }, { "code" => "ch-fr", "alias" => "french-ch" },
+         { "code" => "fi-kotoistus", "alias" => "finnish" }, { "code" => "xx", "alias" => "be" }]
+      end
+
+      it "adds the XKB layouts and variants YaST does not have, named by XKB" do
+        extra = described_class.extra_keyboards(known)
+        expect(extra).to include(
+          { "description" => "Belgian (alt.)", "alias" => "be-oss", "code" => "be-oss" },
+          { "description" => "English (Dvorak)", "alias" => "us-dvorak", "code" => "us-dvorak" }
+        )
+        expect(extra.map { |k| k["code"] }).to_not include("us", "ch-fr", "fi")
+      end
+
+      it "renames an alias YaST already uses" do
+        belgian = described_class.extra_keyboards(known).find { |k| k["code"] == "be" }
+        expect(belgian["alias"]).to eq("xkb-be")
       end
     end
 
@@ -122,6 +148,10 @@ describe "Keyboard on Debian", debian: true do
         expect(described_class.settings_for("us", current)[:options]).to eq("ctrl:nocaps")
       end
 
+      it "adds a us layout to every non-Latin layout of keyboard-configuration" do
+        expect(described_class.settings_for("am", {})[:layout]).to eq("am,us")
+      end
+
       it "returns nil for a code unknown to XKB" do
         expect(described_class.settings_for("xx", {})).to be_nil
       end
@@ -134,8 +164,8 @@ describe "Keyboard on Debian", debian: true do
     end
 
     describe "#codes" do
-      it "lists the YaST codes XKB knows" do
-        expect(subject.codes).to include("us", "ch-fr", "ru", "arabic")
+      it "lists the YaST codes XKB knows and every other XKB layout and variant" do
+        expect(subject.codes).to include("us", "ch-fr", "ru", "arabic", "be", "be-oss", "am")
         expect(subject.codes).to_not include("gb", "jp")
       end
     end
@@ -172,7 +202,12 @@ describe "Keyboard on Debian", debian: true do
         expect(subject.current_layout).to eq("ru")
       end
 
-      it "returns an empty string for a layout YaST does not know" do
+      it "returns the code of an XKB variant YaST does not have" do
+        File.write(keyboard_file, "XKBLAYOUT=\"be\"\nXKBVARIANT=\"oss\"\n")
+        expect(subject.current_layout).to eq("be-oss")
+      end
+
+      it "returns an empty string for a layout XKB does not know" do
         File.write(keyboard_file, "XKBLAYOUT=\"zz\"\n")
         expect(subject.current_layout).to eq("")
       end

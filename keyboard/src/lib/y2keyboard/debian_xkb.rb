@@ -21,12 +21,18 @@ module Y2Keyboard
       "fi-kotoistus" => ["fi", ""]
     }.freeze
 
-    # Layouts without Latin letters: a "us" layout is added after them, with
-    # Alt+Shift to switch, as the Debian installer does (user names, passwords)
-    NON_LATIN = ["ara", "gr", "ir", "kh", "ru", "tj", "ua"].freeze
+    # Layouts without Latin letters: a "us" layout is added, with Alt+Shift to
+    # switch, as the Debian installer does (user names, passwords); same list as
+    # the keyboard-configuration package (and its kbdcompiler)
+    NON_LATIN = ["af", "am", "ara", "ben", "bd", "bg", "bt", "by", "et", "ge", "gh", "gr",
+                 "guj", "guru", "il", "in", "iq", "ir", "iku", "kan", "kh", "kz", "la", "lao",
+                 "lk", "kg", "ma", "mk", "mm", "mn", "mv", "mal", "np", "ori", "pk", "ru",
+                 "scc", "sy", "syr", "tel", "th", "tj", "tam", "tib", "ua", "ug", "uz"].freeze
     SWITCH_OPTION = "grp:alt_shift_toggle".freeze
 
     class << self
+      include Yast::Logger
+
       # @return [Array(String, String), nil] XKB layout and variant of a YaST
       #   code, nil if XKB does not know it
       def xkb_for(code)
@@ -83,6 +89,30 @@ module Y2Keyboard
         { layout: layout, model: model, variant: variant, options: options.join(",") }
       end
 
+      # Every XKB layout and variant that the YaST list does not have, as
+      # keyboard descriptions like the ones of {Keyboards.all_keyboards}: code
+      # "layout" or "layout-variant" (alias: the same), name from XKB,
+      # translated with the xkeyboard-config messages when available
+      #
+      # @param known [Array<Hash>] the YaST keyboard descriptions
+      # @return [Array<Hash{String => String}>]
+      def extra_keyboards(known)
+        covered = known.map { |k| xkb_for(k["code"]) }.compact
+        aliases = known.map { |k| k["alias"] }
+        load_list
+        pairs = layouts.map { |l| [l, ""] } +
+          @variant_order.map { |layout, variant| [layout, variant] }
+        (pairs - covered).map do |layout, variant|
+          code = variant.empty? ? layout : "#{layout}-#{variant}"
+          name = variant.empty? ? @descriptions[layout] : @descriptions["#{layout}(#{variant})"]
+          {
+            "description" => translate(name || code),
+            "alias"       => aliases.include?(code) ? "xkb-#{code}" : code,
+            "code"        => code
+          }
+        end
+      end
+
       # @return [Array<String>] XKB layouts
       def layouts
         load_list
@@ -101,6 +131,22 @@ module Y2Keyboard
         @variants = nil
       end
 
+      XKB_DOMAIN = "xkeyboard-config".freeze
+      XKB_LOCALE_DIR = "/usr/share/locale".freeze
+
+      # XKB names in the language of YaST, from the messages of xkb-data
+      def translate(text)
+        return text unless defined?(FastGettext) && ::File.directory?(XKB_LOCALE_DIR)
+
+        unless FastGettext.translation_repositories.key?(XKB_DOMAIN)
+          FastGettext.add_text_domain(XKB_DOMAIN, path: XKB_LOCALE_DIR, type: :mo)
+        end
+        FastGettext.with_domain(XKB_DOMAIN) { FastGettext._(text) }
+      rescue StandardError => e
+        log.warn "no translation of #{text}: #{e.message}"
+        text
+      end
+
     private
 
       def load_list
@@ -108,16 +154,22 @@ module Y2Keyboard
 
         @layouts = []
         @variants = Hash.new { |h, k| h[k] = [] }
+        @variant_order = []
+        @descriptions = {}
         return unless ::File.exist?(XKB_LIST)
 
         section = nil
         ::File.foreach(XKB_LIST) do |line|
           if line.start_with?("!")
             section = line[1..-1].strip
-          elsif section == "layout" && line =~ /\A\s+(\S+)\s/
+          elsif section == "layout" && line =~ /\A\s+(\S+)\s+(.*\S)/
             @layouts << Regexp.last_match(1)
-          elsif section == "variant" && line =~ /\A\s+(\S+)\s+(\S+):/
-            @variants[Regexp.last_match(2)] << Regexp.last_match(1)
+            @descriptions[Regexp.last_match(1)] = Regexp.last_match(2)
+          elsif section == "variant" && line =~ /\A\s+(\S+)\s+(\S+):\s*(.*\S)/
+            variant, layout, name = Regexp.last_match.captures
+            @variants[layout] << variant
+            @variant_order << [layout, variant]
+            @descriptions["#{layout}(#{variant})"] = name
           end
         end
       end
