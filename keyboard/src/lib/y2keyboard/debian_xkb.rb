@@ -10,6 +10,8 @@ module Y2Keyboard
     KEYBOARD_FILE = "/etc/default/keyboard".freeze
     XKB_LIST = "/usr/share/X11/xkb/rules/evdev.lst".freeze
     DEFAULT_MODEL = "pc105".freeze
+    # its table "locale => default layout" is the one of the Debian installer
+    KEYBOARD_CONFIG = "/var/lib/dpkg/info/keyboard-configuration.config".freeze
 
     # YaST codes whose XKB name does not follow "layout[-variant]"
     XKB_NAMES = {
@@ -114,6 +116,20 @@ module Y2Keyboard
         end
       end
 
+      # Default XKB layout of a locale, as the Debian installer and
+      # "dpkg-reconfigure keyboard-configuration" choose it ("fr_BE" => "be"),
+      # from the table of the keyboard-configuration package
+      #
+      # @param lang [String] language code, e.g. "fr_BE"
+      # @return [Array(String, String), nil] XKBLAYOUT and XKBVARIANT
+      #   ("us,ru" and "," for Russian), nil without the table
+      def layout_for_locale(lang)
+        entry = locale_table.find do |patterns, _|
+          patterns.any? { |p| ::File.fnmatch(p, lang) }
+        end
+        entry && entry.last
+      end
+
       # @return [Array<String>] XKB layouts
       def layouts
         load_list
@@ -130,6 +146,7 @@ module Y2Keyboard
       def reset
         @layouts = nil
         @variants = nil
+        @locale_table = nil
       end
 
       XKB_DOMAIN = "xkeyboard-config".freeze
@@ -149,6 +166,33 @@ module Y2Keyboard
       end
 
     private
+
+      # The "case $locale in" of keyboard-configuration.config, in order:
+      # [[patterns], [layout, variant]]
+      def locale_table
+        return @locale_table if @locale_table
+
+        @locale_table = []
+        return @locale_table unless ::File.exist?(KEYBOARD_CONFIG)
+
+        inside = false
+        ::File.foreach(KEYBOARD_CONFIG) do |line|
+          if !inside
+            inside = line.start_with?('case "$locale" in')
+            next
+          end
+          break if line =~ /\Aesac/
+
+          code = line.sub(/#.*/, "").strip
+          if code =~ /\A([^\s=]+)\)\z/
+            patterns = Regexp.last_match(1).split("|").map { |p| p.delete("\\") }
+            @locale_table << [patterns, ["", ""]]
+          elsif (entry = @locale_table.last) && code =~ /\AXKB(LAYOUT|VARIANT)=(\S*)\z/
+            entry.last[Regexp.last_match(1) == "LAYOUT" ? 0 : 1] = Regexp.last_match(2)
+          end
+        end
+        @locale_table
+      end
 
       def load_list
         return if @layouts

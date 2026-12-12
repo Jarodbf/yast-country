@@ -34,6 +34,37 @@ describe "Keyboard on Debian", debian: true do
       grp:alt_shift_toggle Alt+Shift
   LST
 
+  KEYBOARD_CONFIG_SAMPLE = <<~'SH'.freeze
+    layout_priority=critical
+    case "$locale" in
+        # Keyboards for countries
+        *_BE*)
+    	XKBLAYOUT=be  # Belgium
+    	;;
+        fr_CH*)
+    	XKBLAYOUT=ch # Switzerland
+    	XKBVARIANT=fr # French
+    	;;
+        *_RU*)
+    	XKBLAYOUT=us,ru # Russia
+    	layout_priority=critical
+    	;;
+        eo|eo.*|eo_*|eo\@*)
+    	XKBLAYOUT=epo # Esperanto
+    	;;
+        fr_*)
+    	XKBLAYOUT=fr # France
+    	XKBVARIANT=latin9
+    	;;
+        *)
+    	XKBLAYOUT=us
+    	;;
+    esac
+    case "$other" in
+        *) XKBLAYOUT=zz ;;
+    esac
+  SH
+
   let(:dir) { Dir.mktmpdir }
   let(:keyboard_file) { File.join(dir, "keyboard") }
 
@@ -42,6 +73,9 @@ describe "Keyboard on Debian", debian: true do
     File.write(xkb_list, XKB_LIST_SAMPLE)
     stub_const("Y2Keyboard::DebianXkb::XKB_LIST", xkb_list)
     stub_const("Y2Keyboard::DebianXkb::KEYBOARD_FILE", keyboard_file)
+    keyboard_config = File.join(dir, "keyboard-configuration.config")
+    File.write(keyboard_config, KEYBOARD_CONFIG_SAMPLE)
+    stub_const("Y2Keyboard::DebianXkb::KEYBOARD_CONFIG", keyboard_config)
     Y2Keyboard::DebianXkb.reset
     Keyboards.instance_variable_set(:@debian_keyboards, nil)
   end
@@ -90,6 +124,23 @@ describe "Keyboard on Debian", debian: true do
       it "renames an alias YaST already uses" do
         belgian = described_class.extra_keyboards(known).find { |k| k["code"] == "be" }
         expect(belgian["alias"]).to eq("xkb-be")
+      end
+    end
+
+    describe ".layout_for_locale" do
+      it "reads the locale table of keyboard-configuration, first match wins" do
+        expect(described_class.layout_for_locale("fr_BE")).to eq(["be", ""])
+        expect(described_class.layout_for_locale("nl_BE")).to eq(["be", ""])
+        expect(described_class.layout_for_locale("fr_CH")).to eq(["ch", "fr"])
+        expect(described_class.layout_for_locale("fr_FR")).to eq(["fr", "latin9"])
+        expect(described_class.layout_for_locale("ru_RU")).to eq(["us,ru", ""])
+        expect(described_class.layout_for_locale("eo")).to eq(["epo", ""])
+        expect(described_class.layout_for_locale("ja_JP")).to eq(["us", ""])
+      end
+
+      it "returns nil without keyboard-configuration" do
+        stub_const("Y2Keyboard::DebianXkb::KEYBOARD_CONFIG", File.join(dir, "missing"))
+        expect(described_class.layout_for_locale("fr_BE")).to be_nil
       end
     end
 
@@ -227,6 +278,12 @@ describe "Keyboard on Debian", debian: true do
   end
 
   describe Yast::Keyboard do
+    it "suggests the keyboard Debian gives to a language (fr_BE: Belgian)" do
+      expect(subject.GetKeyboardForLanguage("fr_BE", "english-us")).to eq("belgian")
+      expect(subject.GetKeyboardForLanguage("fr_CH", "english-us")).to eq("french-ch")
+      expect(subject.GetKeyboardForLanguage("ru_RU", "english-us")).to eq("russian")
+    end
+
     it "reads the current layout from /etc/default/keyboard" do
       File.write(keyboard_file, "XKBLAYOUT=\"ch\"\nXKBVARIANT=\"fr\"\n")
       subject.Read

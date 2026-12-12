@@ -88,11 +88,26 @@ module Yast
     #	       or the default value if nothing found.
     #
     def GetKeyboardForLanguage(sys_language, default_keyboard)
-      ret = Keyboards.suggested_keyboard(sys_language) ||
+      ret = debian_keyboard_for_language(sys_language) ||
+        Keyboards.suggested_keyboard(sys_language) ||
         Language.GetLang2KeyboardMap(true)[sys_language] || # The language module has also suggestions
         default_keyboard
       log.info("Suggest keyboard #{ret} for language #{sys_language}")
       ret
+    end
+
+    # Debian port: the default layout Debian gives to a locale (table of
+    # keyboard-configuration, as the Debian installer: fr_BE => Belgian)
+    #
+    # @return [String, nil] keyboard alias
+    def debian_keyboard_for_language(sys_language)
+      return nil unless Y2Country.debian?
+
+      layout, variant = Y2Keyboard::DebianXkb.layout_for_locale(sys_language.to_s)
+      return nil unless layout
+
+      code = Y2Keyboard::DebianXkb.code_for(layout, variant, system_strategy.codes)
+      code && Keyboards.alias(code)
     end
 
     # Read installed keyboard settings.
