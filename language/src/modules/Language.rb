@@ -223,8 +223,26 @@ module Yast
       end
 
       @languages_map = {} if @languages_map == nil
+      add_debian_locales if Y2Country.debian?
 
       nil
+    end
+
+    # Debian port: every UTF-8 locale of glibc is a language (fr_BE, de_AT,
+    # nl_BE...), not only the one-per-language list of YaST. The YaST entries
+    # are kept (translated names); the others take their names from the glibc
+    # locale definition and their time zone from Debian's zone.tab.
+    def add_debian_locales
+      Y2Country::DebianLocales.available.each do |code|
+        next if @languages_map.key?(code)
+
+        names = Y2Country::DebianLocales.names(code)
+        @languages_map[code] = [names[:native], names[:english], ".UTF-8", "", names[:english]]
+        same_language = @languages_map.keys.find { |c| c != code && c.split("_").first == code.split("_").first }
+        @lang2timezone[code] ||= Y2Country::DebianLocales.timezone(code) ||
+          @lang2timezone[same_language] || "UTC"
+        @lang2keyboard[code] ||= @lang2keyboard[same_language] || DEFAULT_FALLBACK_LANGUAGE
+      end
     end
 
     # Read only the map of one language
@@ -1479,6 +1497,8 @@ module Yast
     # @return [String] default language when language set to read-only; chosen language otherwise
     def locale
       language = readonly ? DEFAULT_FALLBACK_LANGUAGE : @language
+      # Debian port: the exact glibc name ("ca_ES.UTF-8@valencia", "aa_ER@saaho")
+      return Y2Country::DebianLocales.locale_for(language) if Y2Country.debian?
 
       GetLocaleString(language)
     end
@@ -1523,6 +1543,12 @@ module Yast
       @localed_conf["LANGUAGE"] = (lang == short) ? lang : "#{lang}:#{short}"
     end
 
+    # Debian port: language code without the charset, keeping the modifier
+    # ("ca_ES.UTF-8@valencia" => "ca_ES@valencia"; RemoveSuffix drops both)
+    def debian_code(lang)
+      lang.sub(/\.[^@]*/, "")
+    end
+
     # Debian port: languages of the generated locales that YaST knows
     #
     # @return [Array<String>]
@@ -1536,10 +1562,11 @@ module Yast
     # the user removed. Left alone: locales YaST does not know, and the previous
     # primary language (users may still have it in their environment).
     def save_debian_locales
-      langs = ([RemoveSuffix(@language)] + @languages.split(",")).reject(&:empty?).uniq
+      langs = ([debian_code(@language)] + @languages.split(",").map { |l| debian_code(l) })
+        .reject(&:empty?).uniq
       known = GetLanguagesMap(false).keys
       removed = (@languages_on_entry.to_s.split(",") & known) - langs -
-        [RemoveSuffix(@language_on_entry.to_s)]
+        [debian_code(@language_on_entry.to_s)]
       unsupported = Y2Country::DebianLocales.write(langs, removed: removed)
       return if unsupported.empty?
 

@@ -10,20 +10,57 @@ module Y2Country
   module DebianLocales
     LOCALE_GEN = "/etc/locale.gen".freeze
     SUPPORTED = "/usr/share/i18n/SUPPORTED".freeze
+    LOCALES_DIR = "/usr/share/i18n/locales".freeze
+    ZONE_TAB = "/usr/share/zoneinfo/zone.tab".freeze
 
     class << self
       include Yast::Logger
 
       # Locale name of a YaST language code, as in /usr/share/i18n/SUPPORTED:
-      # "de_CH" => "de_CH.UTF-8", "ca_ES@valencia" => "ca_ES.UTF-8@valencia"
+      # "de_CH" => "de_CH.UTF-8", "ca_ES@valencia" => "ca_ES.UTF-8@valencia";
+      # a few UTF-8 locales have no ".UTF-8" in their name ("aa_ER@saaho")
       def locale_for(lang)
-        code, modifier = lang.sub(/\.[^@]*/, "").split("@", 2)
+        lang = lang.sub(/\.[^@]*/, "")
+        return supported_utf8[lang] if supported_utf8.key?(lang)
+
+        code, modifier = lang.split("@", 2)
         modifier ? "#{code}.UTF-8@#{modifier}" : "#{code}.UTF-8"
       end
 
       # YaST language code of a UTF-8 locale name (reverse of {locale_for})
       def lang_for(locale)
         locale.sub(/\.UTF-8/i, "")
+      end
+
+      # @return [Array<String>] YaST codes of every UTF-8 locale glibc offers
+      def available
+        supported_utf8.keys
+      end
+
+      # Names of a language, from the glibc locale definition: English name
+      # (LC_IDENTIFICATION) and name in the language itself (LC_ADDRESS)
+      #
+      # @return [Hash{Symbol => String}] :english ("French (Belgium)") and
+      #   :native ("français (Belgique)", the English name if unknown)
+      def names(lang)
+        fields = locale_fields(lang)
+        # variant of the locale, shown with the country: "Catalan (Spain, valencia)"
+        modifier = lang[/@(.+)\z/, 1]
+        english = [fields["language"], [fields["territory"], modifier].compact.join(", ")]
+        native = [fields["lang_name"], [fields["country_name"], modifier].compact.join(", ")]
+        english_name = name_of(*english) || lang
+        { english: english_name, native: name_of(*native) || english_name }
+      end
+
+      # Time zone of the country of a language, from Debian's zone.tab (first
+      # zone of the country: "fr_BE" => "Europe/Brussels")
+      #
+      # @return [String, nil]
+      def timezone(lang)
+        country = lang[/\A[a-z]+_([A-Z]{2})/, 1]
+        return nil unless country
+
+        zones[country]
       end
 
       # @return [Array<String>] YaST codes of the UTF-8 locales enabled in
@@ -40,7 +77,7 @@ module Y2Country
 
       # @return [Boolean] whether glibc can generate the locale of a language
       def supported?(lang)
-        supported_locales.include?(locale_for(lang))
+        supported_utf8.key?(lang.sub(/\.[^@]*/, ""))
       end
 
       # Enables the locales of the given languages and disables the removed
@@ -86,12 +123,63 @@ module Y2Country
 
     private
 
-      def supported_locales
-        @supported_locales ||= if ::File.exist?(SUPPORTED)
-          ::File.readlines(SUPPORTED).map { |l| l.split.first }.compact
+      # @return [Hash{String => String}] YaST code => name of the UTF-8 locales
+      def supported_utf8
+        @supported_utf8 ||= if ::File.exist?(SUPPORTED)
+          ::File.readlines(SUPPORTED).each_with_object({}) do |line, map|
+            name, charset = line.split
+            map[lang_for(name)] = name if charset == "UTF-8"
+          end
         else
-          []
+          {}
         end
+      end
+
+      # @return [Hash{String => String}] values of a glibc locale definition
+      def locale_fields(lang)
+        file = ::File.join(LOCALES_DIR, lang)
+        return {} unless ::File.exist?(file)
+
+        ::File.foreach(file, encoding: "UTF-8").each_with_object({}) do |line, fields|
+          next unless line =~ /\A(language|territory|lang_name|country_name)\s+"(.*)"/
+
+          fields[Regexp.last_match(1)] ||= decode(Regexp.last_match(2))
+        end
+      rescue ArgumentError, EncodingError
+        {}
+      end
+
+      # glibc writes non-ASCII letters as <U00E7>
+      def decode(text)
+        text.gsub(/<U([0-9A-Fa-f]{4,6})>/) { [Regexp.last_match(1).hex].pack("U") }
+      end
+
+      def name_of(language, country)
+        return nil if language.nil? || language.empty?
+
+        country = country.to_s.sub(/\A, /, "")
+        country.empty? ? language : "#{language} (#{country})"
+      end
+
+      def zones
+        @zones ||= if ::File.exist?(ZONE_TAB)
+          ::File.foreach(ZONE_TAB).each_with_object({}) do |line, map|
+            next if line.start_with?("#")
+
+            country, _coordinates, zone = line.split("\t")
+            map[country] ||= zone.strip if zone
+          end
+        else
+          {}
+        end
+      end
+
+      public
+
+      # forget the cached files (tests)
+      def reset
+        @supported_utf8 = nil
+        @zones = nil
       end
     end
   end
