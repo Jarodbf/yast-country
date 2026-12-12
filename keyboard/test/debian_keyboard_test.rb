@@ -212,6 +212,8 @@ describe "Keyboard on Debian", debian: true do
   describe Y2Keyboard::Strategies::DebianStrategy do
     before do
       allow(Yast::Execute).to receive(:on_target!)
+      allow(Dir).to receive(:[]).and_call_original
+      allow(Dir).to receive(:[]).with("/tmp/.X11-unix/X*").and_return([])
     end
 
     describe "#codes" do
@@ -234,6 +236,24 @@ describe "Keyboard on Debian", debian: true do
         subject.apply_layout("ch-fr")
       end
 
+      it "sends the layout to the running X servers through udev" do
+        expect(Yast::Execute).to receive(:on_target!)
+          .with("udevadm", "trigger", "--subsystem-match=input", "--action=change")
+        subject.apply_layout("ch-fr")
+      end
+
+      it "sets the whole layout on the running X displays with setxkbmap" do
+        allow(File).to receive(:executable?).and_call_original
+        allow(File).to receive(:executable?).with("/usr/bin/setxkbmap").and_return(true)
+        allow(Dir).to receive(:[]).with("/tmp/.X11-unix/X*").and_return(["/tmp/.X11-unix/X0"])
+        allow(subject).to receive(:x_authorities).and_return(["/run/sddm/auth"])
+        expect(Yast::Execute).to receive(:on_target!).with(
+          "/usr/bin/setxkbmap", "-option", "", "-model", "pc105", "-layout", "be",
+          "-variant", "", "-option", "", env: { "DISPLAY" => ":0", "XAUTHORITY" => "/run/sddm/auth" }
+        )
+        subject.apply_layout("be")
+      end
+
       it "does nothing without a layout or with a code unknown to XKB" do
         expect(Yast::Execute).to_not receive(:on_target!)
         subject.apply_layout("")
@@ -243,6 +263,7 @@ describe "Keyboard on Debian", debian: true do
       it "does not fail when the console cannot be reloaded" do
         allow(Yast::Execute).to receive(:on_target!).with("systemctl", any_args)
           .and_raise(Cheetah::ExecutionFailed.new([], 1, "", "error"))
+        expect(Yast::Execute).to receive(:on_target!).with("udevadm", any_args)
         expect { subject.apply_layout("us") }.to_not raise_error
       end
     end
