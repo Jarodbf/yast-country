@@ -2,6 +2,8 @@ require "yast"
 
 require_relative "../dialogs/layout_selector"
 require_relative "../strategies/systemd_strategy"
+require_relative "../strategies/debian_strategy"
+require "y2country/debian"
 require_relative "../strategies/yast_proposal_strategy"
 require_relative "../keyboard_layout"
 require "y2keyboard/keyboards"
@@ -119,7 +121,11 @@ module Yast
         strategy = Y2Keyboard::Strategies::YastProposalStrategy.new
       else
         # running system --> using systemd
-        strategy = Y2Keyboard::Strategies::SystemdStrategy.new
+        strategy = if Y2Country.debian?
+          Y2Keyboard::Strategies::DebianStrategy.new
+        else
+          Y2Keyboard::Strategies::SystemdStrategy.new
+        end
       end
       Y2Keyboard::KeyboardLayout.use(strategy, Keyboards.all_keyboards)
       Y2Keyboard::Dialogs::LayoutSelector.new.run

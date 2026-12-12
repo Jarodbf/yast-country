@@ -38,10 +38,15 @@
 #
 # $Id$
 #
+require "y2country/debian"
+
 module Yast
   class SelectLanguageClient < Client
     def main
-      Yast.import "Pkg"
+      # Debian port: no libzypp, no language packages (Language.PackagesModified
+      # is false, the locales are generated when saving)
+      debian = Y2Country.debian?
+      Yast.import "Pkg" unless debian
       Yast.import "UI"
       textdomain "country"
 
@@ -51,15 +56,15 @@ module Yast
       Yast.import "Label"
       Yast.import "Language"
       Yast.import "Mode"
-      Yast.import "PackageSlideShow"
+      Yast.import "PackageSlideShow" unless debian
       Yast.import "Popup"
       Yast.import "ProductFeatures"
       Yast.import "Report"
-      Yast.import "SlideShow"
+      Yast.import "SlideShow" unless debian
       Yast.import "Stage"
       Yast.import "Timezone"
       Yast.import "Wizard"
-      Yast.import "PackagesUI"
+      Yast.import "PackagesUI" unless debian
 
       @language = Language.language
 
@@ -233,6 +238,14 @@ module Yast
           "Additional packages with support for the selected primary and secondary languages will be installed. Packages no longer needed will be removed.\n" +
           "</p>"
       )
+      if debian
+        # Debian port: help text - no language packages, locales are generated
+        @packages_help = _(
+          "<p>\n" +
+            "The locales of the selected primary and secondary languages are generated (locale-gen). Locales of secondary languages removed from the selection are no longer generated.\n" +
+            "</p>"
+        )
+      end
 
       if Stage.initial
         # help text for initial (first time) language screen

@@ -20,6 +20,8 @@
 require "yast"
 require "yast2/execute"
 require "shellwords"
+require "y2country/debian"
+require "y2keyboard/debian_xkb"
 
 module Y2Keyboard
   module Strategies
@@ -52,7 +54,9 @@ module Y2Keyboard
           return
         end
 
-        if Yast::UI.TextMode
+        if Y2Country.debian?
+          set_debian_console_layout(keyboard_code)
+        elsif Yast::UI.TextMode
           begin
             Yast::Execute.on_target!("loadkeys", *loadkeys_devices("tty"), keyboard_code)
             # It could be that for seriell tty's the keyboard cannot be set. So it will
@@ -71,6 +75,28 @@ module Y2Keyboard
       end
 
     private
+
+      # Debian port: no console keymaps on Debian; the keymap is compiled from
+      # XKB with ckbcomp (console-setup), as setupcon does, and loaded on the
+      # consoles. Only a preview: the setting is saved by the Debian strategy.
+      def set_debian_console_layout(keyboard_code)
+        settings = DebianXkb.settings_for(keyboard_code)
+        return if settings.nil?
+
+        ckbcomp = ["ckbcomp", "-model", settings[:model], "-layout", settings[:layout],
+                   "-variant", settings[:variant], "-option", settings[:options]]
+        # the console keymap is global: one device is enough (serial ports
+        # may not open)
+        ["tty"].each do |kind|
+          devices = loadkeys_devices(kind)
+          next if devices.empty?
+
+          Yast::Execute.on_target!(ckbcomp, ["loadkeys", *devices, "-"])
+        end
+      rescue Cheetah::ExecutionFailed => e
+        log.info(e.message)
+        log.info("Error output:    #{e.stderr}")
+      end
 
       # set x11 keys on the fly.
       # @param keyboard_code [String] the keyboard to set.

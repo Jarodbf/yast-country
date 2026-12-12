@@ -47,6 +47,7 @@
 #
 require "yast"
 require "json"
+require "y2country/debian"
 Yast.import "Directory"
 
 module Yast
@@ -131,6 +132,11 @@ module Yast
     # save data to system (rc.config agent)
 
     def Save
+      # Debian port: the console font is set by console-setup
+      # (/etc/default/console-setup, from the locale); no /etc/vconsole.conf,
+      # no /etc/sysconfig/console
+      return nil if Y2Country.debian?
+
       # writing vconsole.conf directly, no other API available ATM
       SCR.Write(path(".etc.vconsole_conf.FONT"), @font)
       SCR.Write(path(".etc.vconsole_conf.FONT_MAP"), @screenMap)

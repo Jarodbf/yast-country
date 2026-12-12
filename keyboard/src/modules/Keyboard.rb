@@ -33,6 +33,8 @@ require "yast"
 require "shellwords"
 require "y2keyboard/strategies/kb_strategy"
 require "y2keyboard/strategies/systemd_strategy"
+require "y2keyboard/strategies/debian_strategy"
+require "y2country/debian"
 require "y2keyboard/keyboards"
 
 module Yast
@@ -96,10 +98,10 @@ module Yast
     # Read installed keyboard settings.
     def Read
       if !Stage.initial || Mode.live_installation
-        curr_code = ConvertLegacyKeymapCode(@systemd_strategy.current_layout())
+        curr_code = ConvertLegacyKeymapCode(system_strategy.current_layout())
         @curr_kbd = Keyboards.alias(curr_code)
         if @curr_kbd.nil?
-          log.warn "Unsupported keymap #{@systemd_strategy.current_layout()}."
+          log.warn "Unsupported keymap #{system_strategy.current_layout()}."
           @curr_kbd = ""
         end
         @keyboard_on_entry = @curr_kbd
@@ -112,6 +114,15 @@ module Yast
     # was anything modified?
     #
     # @return [Boolean] true if modified
+    # Debian port: /etc/default/keyboard (XKB) instead of console keymaps
+    #
+    # @return [Object] strategy reading and writing the system keyboard
+    def system_strategy
+      return @systemd_strategy unless Y2Country.debian?
+
+      @debian_strategy ||= Y2Keyboard::Strategies::DebianStrategy.new
+    end
+
     def Modified
       @curr_kbd != @keyboard_on_entry || @modified
     end
@@ -145,7 +156,7 @@ module Yast
       end
       key_code = Keyboards.code(@curr_kbd)
       log.info("Saving keyboard #{@curr_kbd}/#{key_code} to system")
-      @systemd_strategy.apply_layout(key_code)
+      system_strategy.apply_layout(key_code)
       @keyboard_on_entry = @curr_kbd
       nil
     end

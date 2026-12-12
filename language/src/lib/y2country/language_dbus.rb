@@ -27,12 +27,18 @@
 # $Id$
 require "yast"
 
+require "y2country/debian"
+
 module Y2Country
     extend Yast::Logger
 
     # Read via DBus the locale settings
     # @return [Hash] locale variables
     def read_locale_conf
+      # Debian port: /etc/default/locale is the file of systemd-localed on
+      # Debian; read it directly (no ruby-dbus needed)
+      return read_debian_locale_file if Y2Country.debian?
+
       # dbus not available
       return nil unless File.exist?("/var/run/dbus/system_bus_socket")
 
@@ -66,5 +72,16 @@ module Y2Country
       localed_conf
     end
 
-    module_function :read_locale_conf
+    # @return [Hash] variables of /etc/default/locale (Debian)
+    def read_debian_locale_file(file = "/etc/default/locale")
+      return {} unless ::File.exist?(file)
+
+      ::File.readlines(file).each_with_object({}) do |line, conf|
+        next unless line =~ /\A\s*(LANG|LANGUAGE|LC_\w+)\s*=\s*"?([^"\n]*)"?\s*\z/
+
+        conf[Regexp.last_match(1)] = Regexp.last_match(2)
+      end
+    end
+
+    module_function :read_locale_conf, :read_debian_locale_file
 end

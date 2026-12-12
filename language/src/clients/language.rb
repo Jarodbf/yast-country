@@ -28,6 +28,8 @@
 # Purpose:		client for language configuration in running system
 #
 # $Id$
+require "y2country/debian"
+
 module Yast
   class LanguageClient < Client
     def main
@@ -189,7 +191,9 @@ module Yast
 
       if Keyboard.Modified
         # restart kbd now (after console settings is written) bnc#429515
-        Service.Restart("kbd")
+        # Debian port: no kbd service; the keyboard module reloads the
+        # console keyboard itself (keyboard-setup.service)
+        Service.Restart("kbd") unless Y2Country.debian?
       end
 
       true
