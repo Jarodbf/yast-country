@@ -242,16 +242,43 @@ describe "Keyboard on Debian", debian: true do
         subject.apply_layout("ch-fr")
       end
 
-      it "sets the whole layout on the running X displays with setxkbmap" do
-        allow(File).to receive(:executable?).and_call_original
-        allow(File).to receive(:executable?).with("/usr/bin/setxkbmap").and_return(true)
-        allow(Dir).to receive(:[]).with("/tmp/.X11-unix/X*").and_return(["/tmp/.X11-unix/X0"])
-        allow(subject).to receive(:x_authorities).and_return(["/run/sddm/auth"])
-        expect(Yast::Execute).to receive(:on_target!).with(
-          "/usr/bin/setxkbmap", "-option", "", "-model", "pc105", "-layout", "be",
-          "-variant", "", "-option", "", env: { "DISPLAY" => ":0", "XAUTHORITY" => "/run/sddm/auth" }
-        )
-        subject.apply_layout("be")
+      context "with a running X display" do
+        let(:env) { { "DISPLAY" => ":0", "XAUTHORITY" => "/run/sddm/auth" } }
+        let(:set_be) do
+          ["/usr/bin/setxkbmap", "-option", "", "-model", "pc105", "-layout", "be",
+           "-variant", "", "-option", "", env: env]
+        end
+        let(:query) { ["/usr/bin/setxkbmap", "-query", stdout: :capture, env: env] }
+
+        before do
+          allow(File).to receive(:executable?).and_call_original
+          allow(File).to receive(:executable?).with("/usr/bin/setxkbmap").and_return(true)
+          allow(Dir).to receive(:[]).with("/tmp/.X11-unix/X*").and_return(["/tmp/.X11-unix/X0"])
+          allow(subject).to receive(:x_authorities).and_return(["/run/sddm/auth"])
+          allow(subject).to receive(:sleep)
+        end
+
+        it "waits for udev, then sets the whole layout with setxkbmap" do
+          allow(Yast::Execute).to receive(:on_target!).with(*query)
+            .and_return("rules:      evdev\nmodel:      pc105\nlayout:     be\n")
+          expect(Yast::Execute).to receive(:on_target!).with("udevadm", "settle", "--timeout=5").ordered
+          expect(Yast::Execute).to receive(:on_target!).with(*set_be).once.ordered
+          subject.apply_layout("be")
+        end
+
+        it "sets it again when Xorg put back the old variant and options" do
+          stale = "model:      pc105\nlayout:     be\nvariant:    ,\noptions:    grp:alt_shift_toggle\n"
+          allow(Yast::Execute).to receive(:on_target!).with(*query)
+            .and_return(stale, "model:      pc105\nlayout:     be\n")
+          expect(Yast::Execute).to receive(:on_target!).with(*set_be).twice
+          subject.apply_layout("be")
+        end
+
+        it "gives up after a few tries" do
+          allow(Yast::Execute).to receive(:on_target!).with(*query).and_return("layout:     fr\n")
+          expect(Yast::Execute).to receive(:on_target!).with(*set_be).exactly(4).times
+          subject.apply_layout("be")
+        end
       end
 
       it "does nothing without a layout or with a code unknown to XKB" do

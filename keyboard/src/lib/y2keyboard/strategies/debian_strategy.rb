@@ -67,16 +67,41 @@ module Y2Keyboard
         end
       end
 
+      X_TRIES = 4
+      X_WAIT = 1
+
+      # Xorg handles the udev change events a moment after "udevadm settle":
+      # it recreates the keyboards, with the variant and options of the last
+      # keymap when udev has none, and so undoes setxkbmap. So the layout is
+      # read back (setxkbmap -query) and set again until it holds.
+      #
       # @return [Boolean] whether setxkbmap could talk to the display
       def setxkbmap(settings, display, auth)
-        Yast::Execute.on_target!(SETXKBMAP, "-option", "", "-model", settings[:model],
-          "-layout", settings[:layout], "-variant", settings[:variant],
-          "-option", settings[:options], env: { "DISPLAY" => display, "XAUTHORITY" => auth })
-        log.info "keyboard set on X display #{display}"
+        env = { "DISPLAY" => display, "XAUTHORITY" => auth }
+        wanted = settings.values_at(:model, :layout, :variant, :options).map(&:to_s)
+        X_TRIES.times do
+          Yast::Execute.on_target!(SETXKBMAP, "-option", "", "-model", settings[:model],
+            "-layout", settings[:layout], "-variant", settings[:variant],
+            "-option", settings[:options], env: env)
+          sleep(X_WAIT)
+          if x_keymap(env) == wanted
+            log.info "keyboard set on X display #{display}"
+            return true
+          end
+        end
+        log.warn "keyboard on X display #{display} reset by the X server"
         true
       rescue Cheetah::ExecutionFailed => e
         log.info "X display #{display} not set with #{auth}: #{e.stderr}"
         false
+      end
+
+      # @return [Array<String>] model, layout, variant and options of the display
+      def x_keymap(env)
+        output = Yast::Execute.on_target!(SETXKBMAP, "-query", stdout: :capture, env: env)
+        query = output.to_s.lines.map { |l| l.split(":", 2).map(&:strip) }
+        query = query.select { |f| f.size == 2 }.to_h
+        query.values_at("model", "layout", "variant", "options").map(&:to_s)
       end
 
       # @return [Array<String>] the "-auth" files of the running X servers
@@ -98,7 +123,9 @@ module Y2Keyboard
           # X servers read the layout from udev (64-xorg-xkb.rules imports
           # /etc/default/keyboard): re-sent to the running sessions, as the
           # Debian manual page keyboard(5) says
-          ["udevadm", "trigger", "--subsystem-match=input", "--action=change"]
+          ["udevadm", "trigger", "--subsystem-match=input", "--action=change"],
+          # the events handled before setxkbmap (apply_to_x)
+          ["udevadm", "settle", "--timeout=5"]
         ].each do |command|
           Yast::Execute.on_target!(*command)
         rescue Cheetah::ExecutionFailed => e
