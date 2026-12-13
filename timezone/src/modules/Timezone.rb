@@ -293,7 +293,7 @@ module Yast
           SCR.Execute(path(".target.bash"), "/usr/bin/xset s off")
         end
         if debian?
-          # Debian port: timedatectl updates /etc/localtime and /etc/timezone;
+          # Debian port: timedatectl updates /etc/localtime (and YaST /etc/timezone);
           # the system clock (UTC) does not change, so no "hwclock --hctosys"
           apply_debian_timezone
           return finish_set(sel)
@@ -388,7 +388,24 @@ module Yast
       return if @timezone.to_s.strip.empty?
 
       cmd = "/usr/bin/timedatectl set-timezone #{@timezone.shellescape}"
-      log.info "Set: #{cmd} -> #{SCR.Execute(path(".target.bash_output"), cmd).inspect}"
+      result = SCR.Execute(path(".target.bash_output"), cmd)
+      log.info "Set: #{cmd} -> #{result.inspect}"
+      write_debian_timezone_file if result.is_a?(Hash) && result["exit"] == 0
+    end
+
+    DEBIAN_TIMEZONE_FILE = "/etc/timezone".freeze
+
+    # Debian port: Debian also keeps the zone name in /etc/timezone, written
+    # by "dpkg-reconfigure tzdata" next to the /etc/localtime link and still
+    # read by some programs; systemd (timedatectl) leaves it alone, so it went
+    # stale (Europe/Brussels after choosing Europe/Paris). Updated when it
+    # exists, as tzdata's postinst does.
+    def write_debian_timezone_file
+      return unless ::File.exist?(DEBIAN_TIMEZONE_FILE)
+
+      ::File.write(DEBIAN_TIMEZONE_FILE, "#{@timezone}\n")
+    rescue SystemCallError => e
+      log.warn "#{DEBIAN_TIMEZONE_FILE} not written: #{e.message}"
     end
 
     # Debian port: the hardware clock in UTC or local time is stored in
@@ -1249,6 +1266,7 @@ module Yast
         Report.Error(_("Could not save the timezone setting, the command\n%s\nfailed.") % cmd)
       else
         log.info "output: #{result.inspect}"
+        write_debian_timezone_file if debian? && !Stage.initial
       end
     end
   end

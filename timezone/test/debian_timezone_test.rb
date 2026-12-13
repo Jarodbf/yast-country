@@ -22,6 +22,44 @@ describe "Yast::Timezone on Debian", debian: true do
     Yast::Timezone.main
   end
 
+  before do
+    allow(File).to receive(:exist?).and_call_original
+    allow(File).to receive(:exist?).with("/etc/timezone").and_return(false)
+  end
+
+  describe "/etc/timezone" do
+    before do
+      allow(File).to receive(:exist?).with("/etc/timezone").and_return(true)
+      allow(Yast::SCR).to receive(:Execute).with(bash_output, /timedatectl set-timezone/)
+        .and_return("exit" => 0, "stdout" => "", "stderr" => "")
+    end
+
+    it "is updated with the zone when the time zone is set (as tzdata does)" do
+      expect(File).to receive(:write).with("/etc/timezone", "Europe/Paris\n")
+      subject.Set("Europe/Paris", true)
+    end
+
+    it "is updated when the time zone is saved" do
+      subject.timezone = "Europe/Paris"
+      allow(subject).to receive(:ReadAdjTime).and_return(["0.0 0 0.0", "0", "UTC"])
+      expect(File).to receive(:write).with("/etc/timezone", "Europe/Paris\n")
+      subject.Save
+    end
+
+    it "is not created when missing" do
+      allow(File).to receive(:exist?).with("/etc/timezone").and_return(false)
+      expect(File).to_not receive(:write)
+      subject.Set("Europe/Paris", true)
+    end
+
+    it "is not written when timedatectl fails" do
+      allow(Yast::SCR).to receive(:Execute).with(bash_output, /timedatectl set-timezone/)
+        .and_return("exit" => 1, "stdout" => "", "stderr" => "error")
+      expect(File).to_not receive(:write)
+      subject.Set("Europe/Paris", true)
+    end
+  end
+
   describe "#Set" do
     it "applies the time zone with timedatectl" do
       expect(Yast::SCR).to receive(:Execute)
