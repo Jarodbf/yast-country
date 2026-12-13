@@ -237,7 +237,10 @@ module Yast
         next if @languages_map.key?(code)
 
         names = Y2Country::DebianLocales.names(code)
-        @languages_map[code] = [names[:native], names[:english], ".UTF-8", "", names[:english]]
+        # the second name is the one of the text mode: the native one in ASCII
+        # ("Francais (Belgique)"), else the English one
+        ascii = Y2Country::DebianLocales.ascii_name(names[:native]) || names[:english]
+        @languages_map[code] = [names[:native], ascii, ".UTF-8", "", names[:english]]
         same_language = @languages_map.keys.find { |c| c != code && c.split("_").first == code.split("_").first }
         @lang2timezone[code] ||= Y2Country::DebianLocales.timezone(code) ||
           @lang2timezone[same_language] || "UTC"
@@ -1212,7 +1215,10 @@ module Yast
         # English name of language (translated language).
         # e.g. German (Deutsch)
         ret = Builtins.maplist(en_name_sort) do |name, codelist|
-          label = Builtins.substring(Ops.get_string(codelist, 1, ""), 0, 2) == "en" ?
+          # Debian port: a name shown once when both are the same ("Japanese",
+          # "Kabyle (Algeria)") instead of "Japanese - Japanese"
+          label = Builtins.substring(Ops.get_string(codelist, 1, ""), 0, 2) == "en" ||
+            name == Ops.get_string(codelist, 0, "") ?
             Ops.get_string(codelist, 0, "") :
             Builtins.sformat("%1 - %2", name, Ops.get_string(codelist, 0, ""))
           Item(Id(Ops.get_string(codelist, 1, "")), label)
@@ -1279,7 +1285,9 @@ module Yast
         primary_items = []
         @secondary_items = Builtins.maplist(Builtins.lsort(lang_list)) do |trans_lang|
           code = Ops.get_string(lang2code, trans_lang, "")
-          show_lang = @language == code ?
+          # Debian port: a name shown once when both are the same ("Japanese",
+          # "Greek" in text mode) instead of "Japanese - Japanese"
+          show_lang = @language == code || trans_lang == Ops.get_string(code2native, code, "") ?
             trans_lang :
             Builtins.sformat(
               "%1 - %2",

@@ -3,6 +3,8 @@
 # Debian port: time zone and hardware clock set with timedatectl
 
 require_relative "test_helper"
+require "tmpdir"
+require "fileutils"
 
 describe "Yast::Timezone on Debian", debian: true do
   subject { Yast::Timezone }
@@ -128,6 +130,33 @@ describe "Yast::Timezone on Debian", debian: true do
       expect(Yast::SCR).to receive(:Execute)
         .with(path(".target.bash"), /date --set="2026-12-06 08:05:09"/)
       subject.SetTime("2026", "12", "6", "8", "5", "9")
+    end
+  end
+
+  describe "#GetTimezoneForLanguage" do
+    let(:zoneinfo) { Dir.mktmpdir }
+
+    before do
+      FileUtils.mkdir_p(File.join(zoneinfo, "America"))
+      FileUtils.mkdir_p(File.join(zoneinfo, "US"))
+      File.write(File.join(zoneinfo, "America", "New_York"), "TZif")
+      File.symlink("../America/New_York", File.join(zoneinfo, "US", "Eastern"))
+      stub_const("Yast::TimezoneClass::ZONEINFO_DIR", zoneinfo)
+      allow(subject).to receive(:get_lang2tz)
+        .and_return("en_US" => "US/Eastern", "fr_BE" => "Europe/Brussels", "xx_XX" => "Mars/Base")
+    end
+
+    after { FileUtils.rm_rf(zoneinfo) }
+
+    it "gives the real zone of an old tzdata name (US/Eastern is a link)" do
+      expect(subject.GetTimezoneForLanguage("en_US", "UTC")).to eq("America/New_York")
+      expect(subject.GetTimezoneCountry(subject.GetTimezoneForLanguage("en_US", "UTC")))
+        .to start_with("USA / ")
+    end
+
+    it "keeps a zone YaST knows, or one it cannot resolve" do
+      expect(subject.GetTimezoneForLanguage("fr_BE", "UTC")).to eq("Europe/Brussels")
+      expect(subject.GetTimezoneForLanguage("xx_XX", "UTC")).to eq("Mars/Base")
     end
   end
 

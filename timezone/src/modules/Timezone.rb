@@ -360,6 +360,29 @@ module Yast
       Y2Country.debian?
     end
 
+    ZONEINFO_DIR = "/usr/share/zoneinfo".freeze
+
+    # Debian port: the language data has old names of tzdata ("US/Eastern",
+    # "Asia/Tel_Aviv"), links to the real zone that the time zone map of
+    # YaST does not list (the language screen showed " / US/Eastern") and
+    # that newer tzdata moves to tzdata-legacy. The real zone is used.
+    # @param zone [String] time zone name
+    # @return [String] the zone the link points to, when YaST knows it
+    def debian_zone_name(zone)
+      return zone if zone.to_s.empty? || yast_zone?(zone)
+
+      real = ::File.realpath(::File.join(ZONEINFO_DIR, zone))
+      name = real.delete_prefix("#{ZONEINFO_DIR}/")
+      (name != real && yast_zone?(name)) ? name : zone
+    rescue SystemCallError
+      zone
+    end
+
+    # @return [Boolean] whether the time zone map of YaST lists the zone
+    def yast_zone?(zone)
+      get_zonemap.any? { |region| region.fetch("entries", {}).key?(zone) }
+    end
+
     # Debian port: applies the time zone at once with timedatectl
     def apply_debian_timezone
       return if @timezone.to_s.strip.empty?
@@ -621,6 +644,7 @@ module Yast
       #
       lang2timezone = get_lang2tz
       ret = Ops.get(lang2timezone, sys_language, default_timezone)
+      ret = debian_zone_name(ret) if debian?
 
       Builtins.y2milestone(
         "language %1 default timezone %2 returned timezone %3",

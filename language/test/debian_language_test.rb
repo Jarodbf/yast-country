@@ -52,10 +52,23 @@ describe "Language on Debian", debian: true do
     end
 
     it "takes the names of a language from its glibc definition" do
-      expect(described_class.names("fr_BE")).to eq(english: "French (Belgium)", native: "français (Belgique)")
+      expect(described_class.names("fr_BE")).to eq(english: "French (Belgium)", native: "Français (Belgique)")
       expect(described_class.names("de_DE")).to eq(english: "de_DE", native: "de_DE")
       File.write(File.join(dir, "locales", "ca_ES@valencia"), "language   \"Catalan\"\nterritory  \"Spain\"\n")
       expect(described_class.names("ca_ES@valencia")[:english]).to eq("Catalan (Spain, valencia)")
+    end
+
+    it "writes a Latin name in plain ASCII for the text mode" do
+      expect(described_class.ascii_name("Français (Belgique)")).to eq("Francais (Belgique)")
+      expect(described_class.ascii_name("Deutsch (Österreich)")).to eq("Deutsch (Osterreich)")
+      expect(described_class.ascii_name("Norsk bokmål (Norge)")).to eq("Norsk bokmal (Norge)")
+      expect(described_class.ascii_name("Føroyskt (Føroyar)")).to eq("Foroyskt (Foroyar)")
+      expect(described_class.ascii_name("polski (Polska) ł")).to eq("polski (Polska) l")
+    end
+
+    it "has no ASCII name for other alphabets" do
+      expect(described_class.ascii_name("русский (Россия)")).to be_nil
+      expect(described_class.ascii_name("日本語")).to be_nil
     end
 
     it "takes the time zone of the country from zone.tab" do
@@ -123,9 +136,24 @@ describe "Language on Debian", debian: true do
 
     it "offers the Debian locales missing from the YaST list" do
       selection = subject.Selection
-      expect(selection["fr_BE"]).to eq(["français (Belgique)", "French (Belgium)", "French (Belgium)"])
+      expect(selection["fr_BE"]).to eq(["Français (Belgique)", "Francais (Belgique)", "French (Belgium)"])
       expect(selection).to include("fr_FR", "aa_ER@saaho")
       expect(subject.GetLang2TimezoneMap(false)["fr_BE"]).to eq("Europe/Brussels")
+    end
+
+    def primary_labels
+      allow(subject).to receive(:GetTextMode).and_return(true)
+      subject.GetLanguageItems(:primary).map do |item|
+        [item.params[0].params[0], item.params.find { |p| p.is_a?(String) }]
+      end.to_h
+    end
+
+    it "shows the English and the ASCII native names of a Debian locale in text mode" do
+      expect(primary_labels["fr_BE"]).to eq("French (Belgium) - Francais (Belgique)")
+    end
+
+    it "shows a name once when the English and native names are the same" do
+      expect(primary_labels["aa_ER@saaho"]).to eq("aa_ER@saaho")
     end
 
     it "writes the exact glibc locale name" do

@@ -49,7 +49,26 @@ module Y2Country
         english = [fields["language"], [fields["territory"], modifier].compact.join(", ")]
         native = [fields["lang_name"], [fields["country_name"], modifier].compact.join(", ")]
         english_name = name_of(*english) || lang
-        { english: english_name, native: name_of(*native) || english_name }
+        native_name = name_of(*native)&.sub(/\A\p{Ll}/, &:upcase)
+        { english: english_name, native: native_name || english_name }
+      end
+
+      # Letters that do not split into a base letter and an accent
+      ASCII_LETTERS = {
+        "ß" => "ss", "æ" => "ae", "Æ" => "AE", "œ" => "oe", "Œ" => "OE", "ø" => "o", "Ø" => "O",
+        "ł" => "l", "Ł" => "L", "đ" => "d", "Đ" => "D", "ð" => "d", "Ð" => "D", "þ" => "th",
+        "Þ" => "Th", "ı" => "i", "ŋ" => "ng", "Ŋ" => "Ng", "ħ" => "h", "Ħ" => "H"
+      }.freeze
+
+      # A name in plain ASCII, for the text mode where the console font may
+      # miss letters (YaST's own "Francais"): accents removed. Only for names
+      # in the Latin alphabet.
+      #
+      # @return [String, nil] nil when the name has other letters
+      def ascii_name(name)
+        ascii = name.unicode_normalize(:nfkd).gsub(/\p{Mn}/, "")
+        ascii = ascii.gsub(/[#{ASCII_LETTERS.keys.join}]/, ASCII_LETTERS)
+        ascii.ascii_only? ? ascii : nil
       end
 
       # Time zone of the country of a language, from Debian's zone.tab (first
